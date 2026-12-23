@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html>
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Photo Booth</title>
     <style>
         body {
@@ -11,10 +13,53 @@
             color: white;
         }
 
-        video {
+        img {
+            max-width: 100%;
+        }
+
+        .booth {
+            display: flex;
+            flex-wrap: wrap;        /* stacks on narrow screens */
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            padding: 0 10px;
+        }
+
+        .instructions {
+            width: 360px;
+        }
+
+        .camera {
+            position: relative;
+            width: 640px;
+            max-width: 100%;
+            aspect-ratio: 4 / 3;    /* same shape as the photos */
+        }
+
+        .camera video, .camera #frame {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        .camera video {
+            object-fit: cover;      /* crop, never stretch */
             border-radius: 10px;
-            margin-top: 2px;
-            transform: scaleX(-1); /* mirror, like a selfie */
+            transform: scaleX(-1);  /* mirror, like a selfie */
+        }
+
+        .camera #frame {
+            pointer-events: none;
+        }
+
+        /* Phones and small tablets: camera first, instructions underneath */
+        @media (max-width: 1040px) {
+            .camera {
+                order: -1;
+            }
         }
 
         #canvas {
@@ -49,8 +94,8 @@
         #countdown {
             font-size: 60px;
             position: absolute;
-            top: 40%;
-            left: 65%;
+            top: 50%;
+            left: 50%;
             transform: translate(-50%, -50%);
         }
 
@@ -65,20 +110,15 @@
     
     <br>
 
-    <table>
+    <div class="booth">
+        <img class="instructions" src="photo_booth_instructions.png" alt="Instructions">
 
-    <tr>
-        <img src="photo_booth_instructions.png" width="360" height="480">
-    </tr>
-    
-    <tr>
-    <div style="position:relative; display:inline-block;">
-        <video id="video" width="630" height="470" autoplay></video>
-        <img id="frame" src="camera_frame_xmas.png" style="position:absolute; top:0; left:0; width:640px; pointer-events:none;">
+        <div class="camera">
+            <video id="video" autoplay playsinline muted></video>
+            <img id="frame" src="camera_frame_xmas.png" alt="">
+            <div id="countdown"></div>
+        </div>
     </div>
-    </tr>
-
-    </table>
 
     <br>
     <br>
@@ -88,7 +128,6 @@
     </button>
 
     <div id="flash"></div>
-    <div id="countdown"></div>
     <button id="downloadBtn" onclick="downloadStrip()">
         <img src="download_button.png" alt="Download Button" width="175" height="70">
     </button>
@@ -112,10 +151,32 @@
         let designLoaded = false;
         design.onload = () => designLoaded = true;
 
-        // Turn on camera
-        navigator.mediaDevices.getUserMedia({ video: true })
-            .then(stream => video.srcObject = stream)
-            .catch(() => alert("Camera access denied."));
+        // Turn on camera, and restart it when the phone or iPad is rotated
+        const portrait = window.matchMedia("(orientation: portrait)");
+        const touchDevice = window.matchMedia("(pointer: coarse)"); // phone or iPad
+
+        function startCamera() {
+            if (video.srcObject) {
+                video.srcObject.getTracks().forEach(track => track.stop());
+            }
+
+            // Upright phones and iPads swap width and height, so ask for them swapped
+            const upright = touchDevice.matches && portrait.matches;
+
+            navigator.mediaDevices.getUserMedia({
+                video: {
+                    facingMode: "user",        // front camera
+                    width: { ideal: upright ? 960 : 1280 },
+                    height: { ideal: upright ? 1280 : 960 }
+                },
+                audio: false
+            })
+                .then(stream => video.srcObject = stream)
+                .catch(() => alert("Camera access denied."));
+        }
+
+        portrait.addEventListener("change", startCamera);
+        startCamera();
 
         // Store photos
         let photos = [];
@@ -123,6 +184,10 @@
 
         // Start the photo session
         function startSession() {
+            if (!video.videoWidth) {
+                alert("Camera is still loading. Try again.");
+                return;
+            }
             photos = [];
             photoIndex = 0;
             takePhoto();
@@ -162,7 +227,13 @@
             tempCtx.save();
             tempCtx.translate(640, 0);
             tempCtx.scale(-1, 1);
-            tempCtx.drawImage(video, 0, 0, 640, 480);
+
+            // Crop the middle of the camera picture to 4:3, whatever shape the device gives
+            const cropWidth = Math.min(video.videoWidth, video.videoHeight * 4 / 3);
+            const cropHeight = cropWidth * 3 / 4;
+            const cropX = (video.videoWidth - cropWidth) / 2;
+            const cropY = (video.videoHeight - cropHeight) / 2;
+            tempCtx.drawImage(video, cropX, cropY, cropWidth, cropHeight, 0, 0, 640, 480);
             tempCtx.restore();
 
             // Draw the frame on top (not mirrored)
