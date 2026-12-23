@@ -62,7 +62,7 @@
             }
         }
 
-        #canvas {
+        #canvas, #strip {
             display: none;
             height: 80vh;      /* whole strip fits on screen */
             max-width: 95%;
@@ -135,6 +135,7 @@
     <br>
 
     <canvas id="canvas"></canvas>
+    <img id="strip" alt="Your photo strip">
 
     <script>
         // Elements
@@ -144,6 +145,9 @@
         const flash = document.getElementById("flash");
         const countdownEl = document.getElementById("countdown");
         const downloadBtn = document.getElementById("downloadBtn");
+
+        const strip = document.getElementById("strip");
+        let stripFile = null; // the finished strip, ready to save
 
         // Custom film strip design
         const design = new Image();
@@ -266,24 +270,55 @@
                 ctx.drawImage(photos[i], 30, yPositions[i], 640, 480);
             }
 
-            // Show the strip and download button
-            canvas.style.display = "block";
+            // Turn the strip into a picture that can be saved
+            try {
+                canvas.toBlob(blob => {
+                    stripFile = new File([blob], "film_strip.png", { type: "image/png" });
+                    strip.src = URL.createObjectURL(blob);
+                    showStrip(strip);
+                }, "image/png");
+            } catch (error) {
+                stripFile = null;
+                showStrip(canvas); // still show it if saving is blocked
+            }
+        }
+
+        // Show the strip and download button
+        function showStrip(element) {
+            canvas.style.display = "none";
+            strip.style.display = "none";
+            element.style.display = "block";
             downloadBtn.style.display = "inline-block";
             downloadBtn.scrollIntoView({ behavior: "smooth" });
         }
 
         // Download final film strip
         function downloadStrip() {
-            try {
-                const link = document.createElement("a");
-                link.href = canvas.toDataURL("image/png");
-                link.download = "film_strip.png";
-                link.click();
-            } catch (error) {
+            if (!stripFile) {
                 alert("Download is blocked. Open this page with a local server (such as Live Server in VS Code), not by double-clicking the file.");
+                return;
             }
+
+            // Phones and iPads: open the share menu, which can save to Photos
+            if (touchDevice.matches && navigator.canShare && navigator.canShare({ files: [stripFile] })) {
+                navigator.share({ files: [stripFile] }).catch(error => {
+                    if (error.name !== "AbortError") { // AbortError = menu was closed
+                        alert("Press and hold the photo strip to save it.");
+                    }
+                });
+                return;
+            }
+
+            // Laptops: normal download
+            const link = document.createElement("a");
+            link.href = strip.src;
+            link.download = stripFile.name;
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
         }
     </script>
 
 </body>
 </html>
+
